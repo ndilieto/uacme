@@ -1727,7 +1727,7 @@ int main(int argc, char **argv)
     switch (type) {
         case PK_RSA:
             if (bits == 0)
-                bits = 2048;
+                bits = 3072;
             else if (bits < 2048 || bits > 8192) {
                 warnx("BITS must be between 2048 and 8192 for RSA keys");
                 goto out;
@@ -1741,7 +1741,7 @@ int main(int argc, char **argv)
         case PK_EC:
             switch (bits) {
                 case 0:
-                    bits = 256;
+                    bits = 384;
                     break;
 
                 case 256:
