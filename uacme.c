@@ -927,8 +927,9 @@ bool authorize(acme_t *a)
                     }
                     token = idns->v.array.values[0].v.value;
                     for (const char *t = token; *t; t++)
-                        if ((!isascii(*t) || !isalnum(*t) || !islower(*t)) &&
-                                    *t != '-' && *t != '.') {
+                        if (!isascii(*t) ||
+                                (!islower(*t) && !isdigit(*t) &&
+                                 *t != '-' && *t != '.')) {
                             warnx("failed to validate issuer domain name");
                             goto out;
                         }
