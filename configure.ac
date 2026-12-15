@@ -15,8 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-AC_PREREQ(2.53)
-AC_INIT([uacme], [m4_esyscmd([build-aux/git-version-gen .tarball-version])])
+AC_PREREQ([2.71])
+AC_INIT([uacme],[m4_esyscmd([build-aux/git-version-gen .tarball-version])])
 AC_CONFIG_SRCDIR([uacme.c])
 AC_CONFIG_MACRO_DIR([build-aux/m4])
 AC_CONFIG_AUX_DIR([build-aux])
@@ -32,7 +32,6 @@ AC_PROG_GREP
 AC_PROG_RANLIB
 AC_PROG_INSTALL
 AC_PROG_CC
-AC_PROG_CC_C99
 if test "x$ac_cv_prog_cc_c99" = "xno"; then
     AC_MSG_ERROR([Could not find a C99 compatible compiler])
 fi
@@ -212,6 +211,8 @@ if test "x$OPT_GNUTLS" != "xno"; then
         AC_CHECK_FUNCS([gnutls_decode_rs_value], [], [NEED_LIBTASN1="yes"])
         AC_CHECK_FUNCS([gnutls_x509_crq_set_tlsfeatures], [],
                        [AC_MSG_NOTICE([--must-staple requires GnuTLS 3.5.1 or later])])
+        AC_CHECK_FUNCS([gnutls_pubkey_export_mldsa_raw], [],
+                       [AC_MSG_NOTICE([ML-DSA keys require GnuTLS 3.8.14 or later])])
     fi
 fi
 
@@ -386,7 +387,7 @@ AM_CONDITIONAL(ENABLE_LIBEV, test "x$with_included_libev" = "xyes")
 
 default_docs="yes"
 AC_ARG_ENABLE(docs,
-  [AC_HELP_STRING([--disable-docs], [do not build and install documentation])],
+  [AS_HELP_STRING([--disable-docs],[do not build and install documentation])],
     [],enable_docs=$default_docs)
 AM_CONDITIONAL(ENABLE_DOCS, test "x$enable_docs" = "xyes")
 if test "x$enable_docs" = "xyes"; then

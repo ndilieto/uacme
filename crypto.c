@@ -97,7 +97,10 @@
 
 bool crypto_init(void)
 {
-#if HAVE_GNUTLS_DECODE_RS_VALUE
+#if HAVE_GNUTLS_PUBKEY_EXPORT_MLDSA_RAW
+    if (!gnutls_check_version("3.8.14")) {
+        warnx("crypto_init: GnuTLS version 3.8.14 or later is required");
+#elif HAVE_GNUTLS_DECODE_RS_VALUE
     if (!gnutls_check_version("3.6.0")) {
         warnx("crypto_init: GnuTLS version 3.6.0 or later is required");
 #elif HAVE_GNUTLS_X509_CRQ_SET_TLSFEATURES
@@ -151,7 +154,7 @@ static bool openssl_hash_fast(const EVP_MD *type,
         const void *input, size_t len, unsigned char *output)
 {
     bool success = false;
-    EVP_MD_CTX *emc = EVP_MD_CTX_create();
+    EVP_MD_CTX *emc = EVP_MD_CTX_new();
     if (!emc) {
         openssl_error("openssl_hash_fast");
         goto out;
@@ -171,7 +174,7 @@ static bool openssl_hash_fast(const EVP_MD *type,
     success = true;
 out:
     if (emc)
-        EVP_MD_CTX_destroy(emc);
+        EVP_MD_CTX_free(emc);
     return success;
 }
 
@@ -963,6 +966,114 @@ out:
     }
 }
 
+static size_t mldsa_params(privkey_t key, char **pub)
+{
+    size_t bytes = 0;
+    char *_pub = NULL;
+#if defined(USE_GNUTLS)
+    gnutls_pubkey_t k = NULL;
+    gnutls_datum_t d = {NULL, 0};
+#if HAVE_GNUTLS_PUBKEY_EXPORT_MLDSA_RAW
+    int r;
+    switch (gnutls_privkey_get_pk_algorithm(key, NULL)) {
+        case GNUTLS_PK_MLDSA44:
+            bytes = 1312;
+            break;
+        case GNUTLS_PK_MLDSA65:
+            bytes = 1952;
+            break;
+        case GNUTLS_PK_MLDSA87:
+            bytes = 2592;
+            break;
+        default:
+            warnx("mldsa_params: not a ML-DSA key");
+            goto out;
+    }
+    r = gnutls_pubkey_init(&k);
+    if (r < 0) {
+        warnx("mldsa_params: gnutls_pubkey_init: %s",
+                gnutls_strerror(r));
+        goto out;
+    }
+
+    r = gnutls_pubkey_import_privkey(k, key, 0, 0);
+    if (r < 0) {
+        warnx("mldsa_params: gnutls_pubkey_import_privkey: %s",
+                gnutls_strerror(r));
+        goto out;
+    }
+
+    r = gnutls_pubkey_export_mldsa_raw(k, &d);
+    if (r < 0) {
+        warnx("mldsa_params: gnutls_privkey_export_mldsa_raw: %s",
+                gnutls_strerror(r));
+        goto out;
+    }
+    _pub = bn2str(d.data, d.size, bytes);
+    if (!_pub) {
+        warnx("mldsa_params: bn2str failed");
+        goto out;
+    }
+#else
+    (void) key;
+    warnx("mldsa_params: ML-DSA keys disabled at compile time "
+            "- consider recompiling with GnuTLS 3.8.14 or later");
+    goto out;
+#endif
+#elif defined(USE_OPENSSL)
+#if OPENSSL_VERSION_NUMBER >= 0x30500000L
+    unsigned char *data = NULL;
+    if (EVP_PKEY_is_a(key, "ML-DSA-44"))
+        bytes = 1312;
+    else if (EVP_PKEY_is_a(key, "ML-DSA-65"))
+        bytes = 1952;
+    else if (EVP_PKEY_is_a(key, "ML-DSA-87"))
+        bytes = 2592;
+    data = calloc(1, bytes);
+    if (!data) {
+        warn("mldsa_params: calloc failed");
+        goto out;
+    }
+    if (!EVP_PKEY_get_octet_string_param(key, OSSL_PKEY_PARAM_PUB_KEY,
+                    data, bytes, NULL)) {
+        openssl_error("mldsa_params");
+        goto out;
+    }
+    _pub = bn2str(data, bytes, bytes);
+    if (!_pub) {
+        warnx("mldsa_params: bn2str failed");
+        goto out;
+    }
+#else
+    (void) key;
+    warnx("mldsa_params: ML-DSA keys disabled at compile time "
+            "- consider recompiling with OpenSSL 3.5.0 or later");
+    goto out;
+#endif
+#elif defined(USE_MBEDTLS)
+    (void) key;
+    warnx("mldsa_params: ML-DSA keys not supported by mbedTLS "
+            "- consider recompiling with GnuTLS or mbedTLS");
+    goto out;
+#endif
+out:
+#if defined(USE_GNUTLS)
+    if (k)
+        gnutls_pubkey_deinit(k);
+    free(d.data);
+#elif defined(USE_OPENSSL)
+    free(data);
+#endif
+    if (_pub) {
+        if (pub)
+            *pub = _pub;
+        else
+            free(_pub);
+        return bytes;
+    } else
+        return 0;
+}
+
 keytype_t key_type(privkey_t key)
 {
 #if defined(USE_GNUTLS)
@@ -971,7 +1082,23 @@ keytype_t key_type(privkey_t key)
             return PK_RSA;
         case GNUTLS_PK_EC:
             return PK_EC;
+#if HAVE_GNUTLS_PUBKEY_EXPORT_MLDSA_RAW
+        case GNUTLS_PK_MLDSA44:
+            return PK_MLDSA44;
+        case GNUTLS_PK_MLDSA65:
+            return PK_MLDSA65;
+        case GNUTLS_PK_MLDSA87:
+            return PK_MLDSA87;
+#endif
 #elif defined(USE_OPENSSL)
+#if OPENSSL_VERSION_NUMBER >= 0x30500000L
+     if (EVP_PKEY_is_a(key, "ML-DSA-44"))
+         return PK_MLDSA44;
+     else if (EVP_PKEY_is_a(key, "ML-DSA-65"))
+         return PK_MLDSA65;
+     else if (EVP_PKEY_is_a(key, "ML-DSA-87"))
+         return PK_MLDSA87;
+#endif
     switch (EVP_PKEY_base_id(key)) {
         case EVP_PKEY_RSA:
             return PK_RSA;
@@ -1040,8 +1167,50 @@ char *jws_jwk(privkey_t key, const char **crv, const char **alg)
             }
             break;
 
+        case PK_MLDSA44:
+            if (!mldsa_params(key, &p1)) {
+                warnx("jws_jwk: mldsa_params failed");
+                goto out;
+            }
+            if (asprintf(&ret, "{\"kty\":\"AKP\",\"alg\":\"ML-DSA-44\","
+                        "\"pub\":\"%s\"}", p1) < 0) {
+                warnx("jws_jwk: asprintf failed");
+                ret = NULL;
+                goto out;
+            }
+            if (alg) *alg = "ML-DSA-44";
+            break;
+
+        case PK_MLDSA65:
+            if (!mldsa_params(key, &p1)) {
+                warnx("jws_jwk: mldsa_params failed");
+                goto out;
+            }
+            if (asprintf(&ret, "{\"kty\":\"AKP\",\"alg\":\"ML-DSA-65\","
+                        "\"pub\":\"%s\"}", p1) < 0) {
+                warnx("jws_jwk: asprintf failed");
+                ret = NULL;
+                goto out;
+            }
+            if (alg) *alg = "ML-DSA-65";
+            break;
+
+        case PK_MLDSA87:
+            if (!mldsa_params(key, &p1)) {
+                warnx("jws_jwk: mldsa_params failed");
+                goto out;
+            }
+            if (asprintf(&ret, "{\"kty\":\"AKP\",\"alg\":\"ML-DSA-87\","
+                        "\"pub\":\"%s\"}", p1) < 0) {
+                warnx("jws_jwk: asprintf failed");
+                ret = NULL;
+                goto out;
+            }
+            if (alg) *alg = "ML-DSA-87";
+            break;
+
         default:
-            warnx("jws_jwk: only RSA/EC keys are supported");
+            warnx("jws_jwk: unsupported key type");
             goto out;
     }
  out:
@@ -1110,8 +1279,20 @@ char *jws_protected_kid(const char *nonce, const char *url,
             }
             break;
 
+        case PK_MLDSA44:
+            alg = "ML-DSA-44";
+            break;
+
+        case PK_MLDSA65:
+            alg = "ML-DSA-65";
+            break;
+
+        case PK_MLDSA87:
+            alg = "ML-DSA-87";
+            break;
+
         default:
-            warnx("jws_protected_kid: only RSA/EC keys are supported");
+            warnx("jws_protected_kid: unsupported key type");
             goto out;
     }
     if (asprintf(&ret, "{\"alg\":\"%s\",\"nonce\":\"%s\","
@@ -1176,8 +1357,41 @@ char *jws_thumbprint(privkey_t key)
                 warnx("jws_thumbprint: sha2_base64url failed");
             break;
 
+        case PK_MLDSA44:
+            if (!mldsa_params(key, &p1)) {
+                warnx("jws_thumbprint: mldsa_params failed");
+                goto out;
+            }
+            ret = sha2_base64url(256, "{\"alg\":\"ML-DSA-44\",\"kty\":\"AKP\","
+                        "\"pub\":\"%s\"}", p1);
+            if (!ret)
+                warnx("jws_thumbprint: sha2_base64url failed");
+            break;
+
+        case PK_MLDSA65:
+            if (!mldsa_params(key, &p1)) {
+                warnx("jws_thumbprint: mldsa_params failed");
+                goto out;
+            }
+            ret = sha2_base64url(256, "{\"alg\":\"ML-DSA-65\",\"kty\":\"AKP\","
+                        "\"pub\":\"%s\"}", p1);
+            if (!ret)
+                warnx("jws_thumbprint: sha2_base64url failed");
+            break;
+
+        case PK_MLDSA87:
+            if (!mldsa_params(key, &p1)) {
+                warnx("jws_thumbprint: mldsa_params failed");
+                goto out;
+            }
+            ret = sha2_base64url(256, "{\"alg\":\"ML-DSA-87\",\"kty\":\"AKP\","
+                        "\"pub\":\"%s\"}", p1);
+            if (!ret)
+                warnx("jws_thumbprint: sha2_base64url failed");
+            break;
+
         default:
-            warnx("jws_thumbprint: only RSA/EC keys are supported");
+            warnx("jws_thumbprint: unsupported key type");
             goto out;
     }
 out:
@@ -1464,7 +1678,6 @@ char *jws_encode(const char *protected, const char *payload,
 #elif defined(USE_OPENSSL)
     EVP_MD_CTX *emc = NULL;
     const EVP_MD *hash_type;
-    unsigned int len;
 #elif defined(USE_MBEDTLS)
     mbedtls_md_type_t hash_type;
     unsigned char *hash = NULL;
@@ -1527,8 +1740,32 @@ char *jws_encode(const char *protected, const char *payload,
             }
             break;
 
+        case PK_MLDSA44:
+        case PK_MLDSA65:
+        case PK_MLDSA87:
+            hash_size = 64;
+#if defined(USE_GNUTLS)
+#if HAVE_GNUTLS_PUBKEY_EXPORT_MLDSA_RAW
+            hash_type = GNUTLS_DIG_SHAKE_256;
+#else
+            warnx("jws_encode: unsupported key type");
+            goto out;
+#endif
+#elif defined(USE_OPENSSL)
+#if OPENSSL_VERSION_NUMBER >= 0x30500000L
+            hash_type = NULL;
+#else
+            warnx("jws_encode: unsupported key type");
+            goto out;
+#endif
+#elif defined(USE_MBEDTLS)
+            warnx("jws_encode: unsupported key type");
+            goto out;
+#endif
+            break;
+
         default:
-            warnx("jws_encode: only RSA/EC keys are supported");
+            warnx("jws_encode: unsupported key type");
             goto out;
     }
 
@@ -1548,29 +1785,26 @@ char *jws_encode(const char *protected, const char *payload,
         goto out;
     }
 #elif defined(USE_OPENSSL)
-    emc = EVP_MD_CTX_create();
+    emc = EVP_MD_CTX_new();
     if (!emc) {
         openssl_error("jws_encode");
         goto out;
     }
-    signature = calloc(1, EVP_PKEY_size(key));
+    signature_size = EVP_PKEY_size(key);
+    signature = calloc(1, signature_size);
     if (!signature) {
         warn("jws_encode: calloc failed");
         goto out;
     }
-    if (!EVP_SignInit_ex(emc, hash_type, NULL)) {
+    if (!EVP_DigestSignInit(emc, NULL, hash_type, NULL, key)) {
         openssl_error("jws_encode");
         goto out;
     }
-    if (!EVP_SignUpdate(emc, encoded_combined, strlen(encoded_combined))) {
+    if (!EVP_DigestSign(emc, signature, &signature_size,
+                (unsigned char *)encoded_combined, strlen(encoded_combined))) {
         openssl_error("jws_encode");
         goto out;
     }
-    if (!EVP_SignFinal(emc, signature, &len, key)) {
-        openssl_error("jws_encode");
-        goto out;
-    }
-    signature_size = len;
 #elif defined(USE_MBEDTLS)
     hash = calloc(1, hash_size);
     if (!hash) {
@@ -1596,7 +1830,7 @@ char *jws_encode(const char *protected, const char *payload,
             break;
 
         default:
-            warnx("jws_encode: only RSA/EC keys are supported");
+            warnx("jws_encode: unsupported key type");
             goto out;
     }
     if (!signature) {
@@ -1644,7 +1878,7 @@ char *jws_encode(const char *protected, const char *payload,
 out:
 #if defined(USE_OPENSSL)
     if (emc)
-        EVP_MD_CTX_destroy(emc);
+        EVP_MD_CTX_free(emc);
 #elif defined(USE_MBEDTLS)
     free(hash);
 #endif
@@ -1734,8 +1968,25 @@ static bool key_gen(keytype_t type, int bits, const char *keyfile)
             }
             break;
 
+#if HAVE_GNUTLS_PUBKEY_EXPORT_MLDSA_RAW
+        case PK_MLDSA44:
+            msg(1, "generating new ML-DSA-44 key");
+            r = gnutls_x509_privkey_generate(key, GNUTLS_PK_MLDSA44, 0, 0);
+            break;
+
+        case PK_MLDSA65:
+            msg(1, "generating new ML-DSA-65 key");
+            r = gnutls_x509_privkey_generate(key, GNUTLS_PK_MLDSA65, 0, 0);
+            break;
+
+        case PK_MLDSA87:
+            msg(1, "generating new ML-DSA-87 key");
+            r = gnutls_x509_privkey_generate(key, GNUTLS_PK_MLDSA87, 0, 0);
+            break;
+#endif
+
         default:
-            warnx("key_gen: only RSA/EC keys are supported");
+            warnx("key_gen: unsupported key type");
             goto out;
     }
     if (r != GNUTLS_E_SUCCESS) {
@@ -1768,8 +2019,22 @@ static bool key_gen(keytype_t type, int bits, const char *keyfile)
             epc = EVP_PKEY_CTX_new_id(EVP_PKEY_EC, NULL);
             break;
 
+#if OPENSSL_VERSION_NUMBER >= 0x30500000L
+        case PK_MLDSA44:
+            epc = EVP_PKEY_CTX_new_from_name(NULL, "ML-DSA-44", NULL);
+            break;
+
+        case PK_MLDSA65:
+            epc = EVP_PKEY_CTX_new_from_name(NULL, "ML-DSA-65", NULL);
+            break;
+
+        case PK_MLDSA87:
+            epc = EVP_PKEY_CTX_new_from_name(NULL, "ML-DSA-87", NULL);
+            break;
+#endif
+
         default:
-            warnx("key_gen: only RSA/EC keys are supported");
+            warnx("key_gen: unsupported key type");
             goto out;
     }
     if (!epc) {
@@ -1815,8 +2080,13 @@ static bool key_gen(keytype_t type, int bits, const char *keyfile)
             }
             break;
 
+        case PK_MLDSA44:
+        case PK_MLDSA65:
+        case PK_MLDSA87:
+            break;
+
         default:
-            warnx("key_gen: only RSA/EC keys are supported");
+            warnx("key_gen: unwupported key type");
             goto out;
     }
     if (!EVP_PKEY_keygen(epc, &key)) {
@@ -1837,7 +2107,7 @@ static bool key_gen(keytype_t type, int bits, const char *keyfile)
             break;
 
         default:
-            warnx("key_gen: only RSA/EC keys are supported");
+            warnx("key_gen: unsupported key type");
             goto out;
     }
     if (!pki) {
@@ -1890,7 +2160,7 @@ static bool key_gen(keytype_t type, int bits, const char *keyfile)
             break;
 
         default:
-            warnx("key_gen: only RSA/EC keys are supported");
+            warnx("key_gen: unsupported key type");
             goto out;
     }
     pem_size = 4096;
@@ -2088,8 +2358,18 @@ privkey_t key_load(keytype_t type, int bits, const char *format, ...)
             }
             break;
 
+        case PK_MLDSA44:
+        case PK_MLDSA65:
+        case PK_MLDSA87:
+            if (!mldsa_params(key, NULL)) {
+                warnx("key_load: invalid key");
+                privkey_deinit(key);
+                key = NULL;
+            }
+            break;
+
         default:
-            warnx("key_load: only RSA/EC keys are supported");
+            warnx("key_load: unsupported key type");
             privkey_deinit(key);
             key = NULL;
     }
@@ -2226,8 +2506,33 @@ char *csr_gen(char * const *names, bool status_req, bool no_key_usage,
             }
             break;
 
+        case PK_MLDSA44:
+        case PK_MLDSA65:
+        case PK_MLDSA87:
+#if defined(USE_GNUTLS)
+            key_usage = GNUTLS_KEY_DIGITAL_SIGNATURE;
+#if HAVE_GNUTLS_PUBKEY_EXPORT_MLDSA_RAW
+            hash_type = GNUTLS_DIG_SHAKE_256;
+#else
+            warnx("csr_gen: unsupported key type");
+            goto out;
+#endif
+#elif defined(USE_OPENSSL)
+            key_usage = "critical, digitalSignature";
+#if OPENSSL_VERSION_NUMBER >= 0x30500000L
+            hash_type = NULL;
+#else
+            warnx("csr_gen: unsupported key type");
+            goto out;
+#endif
+#elif defined(USE_MBEDTLS)
+            warnx("csr_gen: unsupported key type");
+            goto out;
+#endif
+            break;
+
         default:
-            warnx("csr_gen: only RSA/EC keys are supported");
+            warnx("csr_gen: unsupported key type");
             goto out;
     }
 

@@ -1481,12 +1481,15 @@ bool alt_parse(acme_t *a, char *alt)
 void usage(const char *progname)
 {
     fprintf(stderr,
-        "usage: %s [-a|--acme-url URL] [-b|--bits BITS] [-c|--confdir DIR]\n"
-        "\t[-d|--days DAYS] [-e|--eab KEYID:KEY[:BITS]] [-f|--force]\n"
-        "\t[-h|--hook PROG] [-i|--no-ari] [-k|--rotate-key]\n"
-        "\t[-l|--alternate [N | SHA256]] [-m|--must-staple]\n"
-        "\t[-n|--never-create] [-o|--no-ocsp] [-p|--profile profile]\n"
-        "\t[-r|--reason CODE] [-s|--staging] [-t|--type RSA | EC]\n"
+        "usage: %s [-a|--acme-url URL] [-b|--bits BITS]\n"
+        "\t[-B|--abits BITS] [-c|--confdir DIR] [-d|--days DAYS]\n"
+        "\t[-e|--eab KEYID:KEY[:BITS] | EABFILE]\n"
+        "\t[-f|--force] [-h|--hook PROGRAM] [-i|--no-ari]\n"
+        "\t[-k|--rotate-key] [-l|--alternate [N | SHA256]]\n"
+        "\t[-m|--must-staple] [-n|--never-create] [-o|--no-ocsp]\n"
+        "\t[-p|--profile PROFILE] [-r|--reason CODE] [-s|--staging]\n"
+        "\t[-t|--type RSA | EC | MLDSA44 | MLDSA65 | MLDSA87]\n"
+        "\t[-T|--atype RSA | EC | MLDSA44 | MLDSA65 | MLDSA87]\n"
         "\t[-v|--verbose ...] [-V|--version] [-y|--yes] [-?|--help]\n"
         "\tnew [EMAIL] | update [EMAIL] | deactivate | newkey |\n"
         "\tissue IDENTIFIER [ALTNAME ...] | issue CSRFILE |\n"
@@ -1514,6 +1517,7 @@ int main(int argc, char **argv)
     static struct option options[] = {
         {"acme-url",     required_argument, NULL, 'a'},
         {"bits",         required_argument, NULL, 'b'},
+        {"abits",        required_argument, NULL, 'B'},
         {"confdir",      required_argument, NULL, 'c'},
         {"days",         required_argument, NULL, 'd'},
         {"eab",          required_argument, NULL, 'e'},
@@ -1530,6 +1534,7 @@ int main(int argc, char **argv)
         {"reason",       required_argument, NULL, 'r'},
         {"staging",      no_argument,       NULL, 's'},
         {"type",         required_argument, NULL, 't'},
+        {"atype",        required_argument, NULL, 'T'},
         {"verbose",      no_argument,       NULL, 'v'},
         {"version",      no_argument,       NULL, 'V'},
         {"yes",          no_argument,       NULL, 'y'},
@@ -1549,8 +1554,10 @@ int main(int argc, char **argv)
     bool rotate = false;
     int days = 30;
     int bits = 0;
+    int abits = 0;
     int reason = 0;
     keytype_t type = PK_RSA;
+    keytype_t atype = PK_NONE;
     const char *ident = NULL;
     char *filename = NULL;
     char *csr = NULL;
@@ -1596,7 +1603,7 @@ int main(int argc, char **argv)
     while (1) {
         char *endptr;
         int option_index;
-        int c = getopt_long(argc, argv, "a:b:c:d:e:f?h:ikl:mnop:r:st:vVy",
+        int c = getopt_long(argc, argv, "a:b:B:c:d:e:f?h:ikl:mnop:r:st:T:vVy",
                 options, &option_index);
         if (c == -1) break;
         switch (c) {
@@ -1612,6 +1619,14 @@ int main(int argc, char **argv)
             case 'b':
                 bits = strtol(optarg, &endptr, 10);
                 if (*endptr != 0 || bits <= 0) {
+                    warnx("BITS must be a positive integer");
+                    goto out;
+                }
+                break;
+
+            case 'B':
+                abits = strtol(optarg, &endptr, 10);
+                if (*endptr != 0 || abits <= 0) {
                     warnx("BITS must be a positive integer");
                     goto out;
                 }
@@ -1705,8 +1720,31 @@ int main(int argc, char **argv)
                     type = PK_RSA;
                 else if (strcasecmp(optarg, "EC") == 0)
                     type = PK_EC;
+                else if (strcasecmp(optarg, "MLDSA44") == 0)
+                    type = PK_MLDSA44;
+                else if (strcasecmp(optarg, "MLDSA65") == 0)
+                    type = PK_MLDSA65;
+                else if (strcasecmp(optarg, "MLDSA87") == 0)
+                    type = PK_MLDSA87;
                 else {
-                    warnx("type must be either RSA or EC");
+                    warnx("type must be one of RSA, EC, MLDSA44, MLDSA65 and MLDSA87");
+                    goto out;
+                }
+                break;
+
+            case 'T':
+                if (strcasecmp(optarg, "RSA") == 0)
+                    atype = PK_RSA;
+                else if (strcasecmp(optarg, "EC") == 0)
+                    atype = PK_EC;
+                else if (strcasecmp(optarg, "MLDSA44") == 0)
+                    atype = PK_MLDSA44;
+                else if (strcasecmp(optarg, "MLDSA65") == 0)
+                    atype = PK_MLDSA65;
+                else if (strcasecmp(optarg, "MLDSA87") == 0)
+                    atype = PK_MLDSA87;
+                else {
+                    warnx("atype must be one of RSA, EC, MLDSA44, MLDSA65 and MLDSA87");
                     goto out;
                 }
                 break;
@@ -1756,8 +1794,64 @@ int main(int argc, char **argv)
             }
             break;
 
+        case PK_MLDSA44:
+        case PK_MLDSA65:
+        case PK_MLDSA87:
+            if (bits) {
+                warnx("BITS is not supported for ML-DSA keys");
+                goto out;
+            }
+            break;
+
         default:
-            warnx("key type must be either RSA or EC");
+            warnx("key type must be one of RSA, EC, MLDSA44, MLDSA65 and MLDSA87");
+            goto out;
+    }
+
+    if (atype == PK_NONE)
+        atype = type;
+
+    switch (atype) {
+        case PK_RSA:
+            if (abits == 0)
+                abits = 3072;
+            else if (abits < 2048 || abits > 8192) {
+                warnx("BITS must be between 2048 and 8192 for RSA keys");
+                goto out;
+            }
+            else if (abits & 7) {
+                warnx("BITS must be a multiple of 8 for RSA keys");
+                goto out;
+            }
+            break;
+
+        case PK_EC:
+            switch (abits) {
+                case 0:
+                    abits = 384;
+                    break;
+
+                case 256:
+                case 384:
+                    break;
+
+                default:
+                    warnx("BITS must be either 256 or 384 for EC keys");
+                    goto out;
+            }
+            break;
+
+        case PK_MLDSA44:
+        case PK_MLDSA65:
+        case PK_MLDSA87:
+            if (abits) {
+                warnx("BITS is not supported for ML-DSA keys");
+                goto out;
+            }
+            break;
+
+        default:
+            warnx("key type must be one of RSA, EC, MLDSA44, MLDSA65 and MLDSA87");
             goto out;
     }
 
@@ -1905,7 +1999,7 @@ int main(int argc, char **argv)
         if (!check_or_mkdir(is_new && !never, a.keyprefix, S_IRWXU))
             goto out;
 
-        a.key = key_load((!is_new || never) ? PK_NONE : type, bits,
+        a.key = key_load((!is_new || never) ? PK_NONE : atype, abits,
                 "%s/key.pem", a.keyprefix);
         if (!a.key)
             goto out;
@@ -1919,7 +2013,7 @@ int main(int argc, char **argv)
             ret = 0;
     } else if (strcmp(action, "newkey") == 0) {
         if (acme_bootstrap(&a) && account_retrieve(&a)
-                && account_keychange(&a, never, type, bits))
+                && account_keychange(&a, never, atype, abits))
             ret = 0;
     } else if (strcmp(action, "deactivate") == 0) {
         if (acme_bootstrap(&a) && account_retrieve(&a)

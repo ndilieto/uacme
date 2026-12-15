@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
-<meta name="generator" content="AsciiDoc 9.0.0rc2">
+<meta name="generator" content="AsciiDoc 10.2.0">
 <title>UACME(1)</title>
 <style type="text/css">
 /* Shared CSS for AsciiDoc xhtml11 and html5 backends */
@@ -747,14 +747,15 @@ UACME(1) Manual Page
 <h2 id="_synopsis">SYNOPSIS</h2>
 <div class="sectionbody">
 <div class="paragraph"><p><strong>uacme</strong> [<strong>-a</strong>|<strong>--acme-url</strong> <em>URL</em>] [<strong>-b</strong>|<strong>--bits</strong> <em>BITS</em>]
-    [<strong>-c</strong>|<strong>--confdir</strong> <em>DIR</em>] [<strong>-d</strong>|<strong>--days</strong> <em>DAYS</em>]
-    [<strong>-e</strong>|<strong>--eab</strong> <em>KEYID:KEY[:BITS]</em> | <em>EABFILE</em>]
-    [<strong>-f</strong>|<strong>--force</strong>] [<strong>-h</strong>|<strong>--hook</strong> <em>PROGRAM</em>]
-    [<strong>-i</strong>|<strong>--no-ari</strong>] [<strong>-k</strong>|<strong>--rotate-key</strong>] [<strong>-l</strong>|<strong>--alternate</strong> <em>N</em> | <em>FP</em>]
-    [<strong>-m</strong>|<strong>--must-staple</strong>] [<strong>-n</strong>|<strong>--never-create</strong>] [<strong>-o</strong>|<strong>--no-ocsp</strong>]
-    [<strong>-p</strong>|<strong>--profile</strong> PROFILE] [<strong>-r</strong>|<strong>--reason</strong> CODE] [<strong>-s</strong>|<strong>--staging</strong>]
-    [<strong>-t</strong>|<strong>--type</strong> <strong>RSA</strong>|<strong>EC</strong>] [<strong>-v</strong>|<strong>--verbose</strong> &#8230;] [<strong>-V</strong>|<strong>--version</strong>]
-    [<strong>-y</strong>|<strong>--yes</strong>] [<strong>-?</strong>|<strong>--help</strong>]
+    [<strong>-B</strong>|<strong>--abits</strong> <em>BITS</em>] [<strong>-c</strong>|<strong>--confdir</strong> <em>DIR</em>] [<strong>-d</strong>|<strong>--days</strong> <em>DAYS</em>]
+    [<strong>-e</strong>|<strong>--eab</strong> <em>KEYID:KEY[:BITS]</em> | <em>EABFILE</em>] [<strong>-f</strong>|<strong>--force</strong>]
+    [<strong>-h</strong>|<strong>--hook</strong> <em>PROGRAM</em>] [<strong>-i</strong>|<strong>--no-ari</strong>] [<strong>-k</strong>|<strong>--rotate-key</strong>]
+    [<strong>-l</strong>|<strong>--alternate</strong> <em>N</em> | <em>FP</em>] [<strong>-m</strong>|<strong>--must-staple</strong>]
+    [<strong>-n</strong>|<strong>--never-create</strong>] [<strong>-o</strong>|<strong>--no-ocsp</strong>] [<strong>-p</strong>|<strong>--profile</strong> <em>PROFILE</em>]
+    [<strong>-r</strong>|<strong>--reason</strong> <em>CODE</em>] [<strong>-s</strong>|<strong>--staging</strong>]
+    [<strong>-t</strong>|<strong>--type</strong> <strong>RSA</strong> | <strong>EC</strong> | <strong>MLDSA44</strong> | <strong>MLDSA65</strong> | <strong>MLDSA87</strong>]
+    [<strong>-T</strong>|<strong>--atype</strong> <strong>RSA</strong> | <strong>EC</strong> | <strong>MLDSA44</strong> | <strong>MLDSA65</strong> | <strong>MLDSA87</strong>]
+    [<strong>-v</strong>|<strong>--verbose</strong> &#8230;] [<strong>-V</strong>|<strong>--version</strong>] [<strong>-y</strong>|<strong>--yes</strong>] [<strong>-?</strong>|<strong>--help</strong>]
     <strong>new</strong> [<em>EMAIL</em>] | <strong>update</strong> [<em>EMAIL</em>] | <strong>deactivate</strong> | <strong>newkey</strong> |
     <strong>issue</strong> <em>IDENTIFIER</em> [<em>ALTNAME</em> &#8230;]] | <strong>issue</strong> <em>CSRFILE</em> |
     <strong>check</strong> <em>IDENTIFIER</em> [<em>ALTNAME</em> &#8230;]] | <strong>check</strong> <em>CSRFILE</em> |
@@ -810,9 +811,22 @@ production URL
 </dt>
 <dd>
 <p>
-    key bit length (default 3072 for RSA, 384 for EC). Only applies
-    to newly generated keys. RSA key length must be a multiple of 8
-    between 2048 and 8192. EC key length must be either 256
+    Certificate key bit length (not applicable to ML-DSA, default 3072 for RSA,
+    384 for EC).
+    Only applies to newly generated keys. RSA key length must be a multiple of
+    8 between 2048 and 8192. EC key length must be either 256
+    (<strong>NID_X9_62_prime256v1</strong> curve) or 384 (<strong>NID_secp384r1</strong> curve).
+</p>
+</dd>
+<dt class="hdlist1">
+<strong>-B, --abits</strong> <em>BITS</em>
+</dt>
+<dd>
+<p>
+    Account key bit length (not applicable to ML-DSA, default 3072 for RSA,
+    384 for EC).
+    Only applies to newly generated keys. RSA key length must be a multiple of
+    8 between 2048 and 8192. EC key length must be either 256
     (<strong>NID_X9_62_prime256v1</strong> curve) or 384 (<strong>NID_secp384r1</strong> curve).
 </p>
 </dd>
@@ -1076,12 +1090,22 @@ The key authorization (for <strong>dns-01</strong> and <strong>tls-alpn-01</stro
 </p>
 </dd>
 <dt class="hdlist1">
-<strong>-t, --type</strong>=<em>RSA</em> | <em>EC</em>
+<strong>-t, --type</strong>=<strong>RSA</strong> | <strong>EC</strong> | <strong>MLDSA44</strong> | <strong>MLDSA65</strong> | <strong>MLDSA87</strong>
 </dt>
 <dd>
 <p>
-    Key type, either RSA or EC. Only applies to newly generated keys.
-    The bit length can be specified with <strong>-b, --bits</strong>.
+    Certificate key type (default <strong>RSA</strong>). Only applies to newly generated
+    keys. The bit length for <strong>RSA</strong> and <strong>EC</strong> can be specified with <strong>-b, --bits</strong>.
+</p>
+</dd>
+<dt class="hdlist1">
+<strong>-T, --atype</strong>=<strong>RSA</strong> | <strong>EC</strong> | <strong>MLDSA44</strong> | <strong>MLDSA65</strong> | <strong>MLDSA87</strong>
+</dt>
+<dd>
+<p>
+    Account key type (default same as certificate key type)
+    Only applies to newly generated keys. The bit length for <strong>RSA</strong> and <strong>EC</strong>
+    can be specified with <strong>-B, --abits</strong>.
 </p>
 </dd>
 <dt class="hdlist1">
@@ -1599,7 +1623,7 @@ along with this program.  If not, see <a href="http://www.gnu.org/licenses/">htt
 <div id="footer-text">
 Version 1.8.1-dev<br>
 Last updated
- 2026-06-04 09:47:42 CEST
+ 2026-12-15 13:03:56 CET
 </div>
 </div>
 </body>

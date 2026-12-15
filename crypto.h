@@ -62,7 +62,10 @@ typedef enum
 {
     PK_NONE = 0,
     PK_RSA,
-    PK_EC
+    PK_EC,
+    PK_MLDSA44,
+    PK_MLDSA65,
+    PK_MLDSA87
 } keytype_t;
 
 bool crypto_init(void);
