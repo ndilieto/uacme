@@ -926,7 +926,7 @@ bool authorize(acme_t *a)
                         goto out;
                     }
                     token = idns->v.array.values[0].v.value;
-                    for (const char *t = token; *t; t++)
+                    for (unsigned char *t = (unsigned char *)token; *t; t++)
                         if (!isascii(*t) || (!islower(*t) && !isdigit(*t) &&
                                     *t != '-' && *t != '.')) {
                             warnx("failed to validate issuer domain name");
@@ -1389,7 +1389,9 @@ bool validate_identifier_str(const char *s)
                 }
                 break;
             default:
-                if (!isupper(s[j]) && !islower(s[j]) && !isdigit(s[j])) {
+                if (!isupper((unsigned char)s[j]) &&
+                        !islower((unsigned char)s[j]) &&
+                        !isdigit((unsigned char)s[j])) {
                     warnx("invalid character '%c' in %s", s[j], s);
                     return false;
                 }
