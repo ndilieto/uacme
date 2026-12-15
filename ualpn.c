@@ -3848,7 +3848,9 @@ static void spawn_worker(ev_tstamp timestamp)
 
         ev_loop_destroy(EV_DEFAULT_UC);
 
+#if defined(USE_MBEDTLS)
 out:
+#endif
         close(worker->sv[0]);
         free(worker);
 
